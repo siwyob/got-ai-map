@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Game of Thrones — AI-Powered Interactive Map</title>
+
+  <!-- Map Library (Leaflet) & Fonts -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-dark: #0c1017;
+      --panel-bg: rgba(14, 18, 26, 0.92);
+      --gold: #d4af64;
+      --gold-dim: rgba(212, 175, 100, 0.35);
+      --text-main: #eef0f4;
+      --text-muted: #9aa4b2;
+      --danger: #e06c75;
+      --success: #7ec699;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a1424;
+      color: var(--text-main);
+      font-family: 'Inter', sans-serif;
+    }
+
+    #map {
+      width: 100vw;
+      height: 100vh;
+      background: #0b1628;
+    }
+
+    /* Top Search Bar */
+    .top-bar {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      width: min(740px, calc(100vw - 24px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .search-box {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel-bg);
+      border: 1px solid var(--gold-dim);
+      border-radius: 14px;
+      padding: 8px 10px 8px 16px;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(10px);
+    }
+
+    .brand-icon {
+      font-family: 'Cinzel', serif;
+      color: var(--gold);
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.8px;
+      white-space: nowrap;
+      padding-right: 8px;
+      border-right: 1px solid var(--gold-dim);
+    }
+
+    #questionInput {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-main);
+      font-size: 14.5px;
+      font-family: 'Inter', sans-serif;
+      min-width: 0;
+    }
+
+    #questionInput::placeholder {
+      color: var(--text-muted);
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 15px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-family: 'Inter', sans-serif;
+      white-space: nowrap;
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #d8b56b, #a8823c);
+      color: #111;
+    }
+
+    .btn-gold:hover:not(:disabled) {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+
+    .btn-gold:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: var(--gold-dim);
+    }
+
+    .btn-ghost.active {
+      background: rgba(212, 175, 100, 0.2);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    /* Example Question Chips */
+    .examples {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+    }
+
+    .chip {
+      background: rgba(14, 18, 26, 0.82);
+      border: 1px solid rgba(212, 175, 100, 0.25);
+      color: #d6dce6;
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: all 0.18s ease;
+    }
+
+    .chip:hover {
+      border-color: var(--gold);
+      color: var(--gold);
+      background: rgba(20, 26, 38, 0.95);
+    }
+
+    /* Bottom-Right Toolbar */
+    .toolbar {
+      position: fixed;
+      bottom: 20px;
+      right: 16px;
+      z-index: 1000;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    /* Status / Error Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      z-index: 1200;
+      background: var(--panel-bg);
+      border: 1px solid var(--gold-dim);
+      color: var(--text-main);
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      max-width: min(560px, calc(100vw - 32px));
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast.error {
+      border-color: var(--danger);
+      color: #ffd6d9;
+    }
+
+    /* Settings Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 14, 0.78);
+      backdrop-filter: blur(5px);
+      z-index: 1500;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(480px, 100%);
+      background: #121722;
+      border: 1px solid var(--gold-dim);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+    }
+
+    .modal h2 {
+      font-family: 'Cinzel', serif;
+      color: var(--gold);
+      font-size: 19px;
+      margin-bottom: 8px;
+    }
+
+    .modal p {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+
+    .modal a {
+      color: var(--gold);
+      text-decoration: underline;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      color: #cfd6e3;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      background: #0a0e16;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text-main);
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      outline: none;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .field input:focus, .field select:focus {
+      border-color: var(--gold);
+    }
+
+    .key-status {
+      font-size: 12px;
+      margin-top: 6px;
+      color: var(--success);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    /* Animated Pin & Arrow Marker */
+    .got-pin-wrapper {
+      position: relative;
+      width: 36px;
+      height: 36px;
+    }
+
+    .got-pin-pulse {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: rgba(212, 175, 100, 0.35);
+      animation: pulseRing 1.8s infinite ease-out;
+    }
+
+    .got-pin-arrow {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      width: 30px;
+      height: 30px;
+      background: linear-gradient(135deg, #f3d285, #b48636);
+      border: 2px solid #16130e;
+      border-radius: 50% 50% 50% 0;
+      transform-origin: center;
+      transform: translateX(-50%) rotate(-45deg);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .got-pin-arrow::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #16130e;
+    }
+
+    @keyframes pulseRing {
+      0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
+    }
+
+    /* Location Dots (When "All Locations" is toggled) */
+    .place-dot {
+      width: 10px;
+      height: 10px;
+      background: rgba(212, 175, 100, 0.9);
+      border: 1.5px solid #111;
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+    }
+
+    /* Leaflet Popup Styling */
+    .leaflet-popup-content-wrapper {
+      background: rgba(15, 19, 28, 0.96);
+      color: var(--text-main);
+      border: 1px solid var(--gold);
+      border-radius: 14px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8);
+      padding: 4px;
+    }
+
+    .leaflet-popup-tip {
+      background: rgba(15, 19, 28, 0.96);
+      border: 1px solid var(--gold);
+    }
+
+    .leaflet-popup-close-button {
+      color: var(--gold) !important;
+      font-size: 20px !important;
+      padding: 6px 8px 0 0 !important;
+    }
+
+    .popup-card {
+      font-family: 'Inter', sans-serif;
+      max-width: 310px;
+      padding: 4px 2px;
+    }
+
+    .popup-title {
+      font-family: 'Cinzel', serif;
+      color: var(--gold);
+      font-size: 16.5px;
+      margin-bottom: 6px;
+      padding-right: 16px;
+    }
+
+    .popup-correction {
+      background: rgba(212, 175, 100, 0.14);
+      border-left: 3px solid var(--gold);
+      padding: 6px 9px;
+      border-radius: 6px;
+      font-size: 12.2px;
+      color: #f3dfb3;
+      margin-bottom: 8px;
+      line-height: 1.45;
+    }
+
+    .popup-summary {
+      font-size: 13.3px;
+      line-height: 1.55;
+      color: #e4e8f0;
+    }
+
+    .popup-ref {
+      display: inline-block;
+      margin-top: 9px;
+      font-size: 11.5px;
+      color: var(--gold);
+      background: rgba(212, 175, 100, 0.1);
+      border: 1px solid var(--gold-dim);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    @media (max-width: 600px) {
+      .brand-icon { display: none; }
+      .examples { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+
+  <!-- Top Search Bar -->
+  <div class="top-bar">
+    <form class="search-box" id="askForm">
+      <span class="brand-icon">GoT AI</span>
+      <input
+        type="text"
+        id="questionInput"
+        placeholder="Ask about any scene or event (e.g., Where did the Red Wedding happen?)"
+        autocomplete="off"
+      />
+      <button type="submit" class="btn btn-gold" id="askBtn">Locate</button>
+      <button type="button" class="btn btn-ghost" id="settingsBtn" title="Gemini API Settings">⚙️</button>
+    </form>
+
+    <div class="examples">
+      <button class="chip" data-q="Where did the Red Wedding take place?">The Red Wedding</button>
+      <button class="chip" data-q="Where did Daenerys acquire the Unsullied army?">The Unsullied</button>
+      <button class="chip" data-q="Where is the tower where Jon Snow's true parentage was revealed?">Tower of Joy</button>
+    </div>
+  </div>
+
+  <!-- Bottom-Right Toolbar -->
+  <div class="toolbar">
+    <button class="btn btn-ghost" id="togglePlacesBtn">📍 All Locations</button>
+    <button class="btn btn-ghost" id="coordModeBtn" title="Click anywhere on the map to copy its coordinates">🎯 Coordinate Mode</button>
+    <button class="btn btn-ghost" id="resetViewBtn">🗺️ Reset View</button>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <h2>Gemini API Settings</h2>
+      <p>
+        This app runs completely client-side with no backend server. Your API key is stored
+        <strong>only locally in your browser</strong> and is never shared. Get a free API key from
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+      </p>
+
+      <div class="field">
+        <label for="apiKeyInput">Gemini API Key (AQ.Ab... or AIza...)</label>
+        <input type="password" id="apiKeyInput" placeholder="Paste your API key here" autocomplete="off" />
+        <div class="key-status" id="keyStatus"></div>
+      </div>
+
+      <div class="field">
+        <label for="modelSelect">Model Selection (Free Tier)</label>
+        <select id="modelSelect">
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recommended — Fast & high quota)</option>
+          <option value="gemini-3.8-flash">gemini-3.8-flash (More detailed)</option>
+          <option value="gemini-helium">gemini-helium</option>
+        </select>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="clearKeyBtn" type="button">Clear Key</button>
+        <button class="btn btn-ghost" id="closeSettingsBtn" type="button">Close</button>
+        <button class="btn btn-gold" id="saveSettingsBtn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // =========================================================================
+    // 1. MAP LOCATIONS (Coordinates in [y, x] format on a 1000x1500 grid)
+    // Use "Coordinate Mode" in the bottom-right toolbar to fine-tune any pin.
+    // =========================================================================
+    const LOCATIONS = [
+      // BEYOND THE WALL & THE NORTH
+      { id: "fist_of_first_men", name: "Fist of the First Men", region: "Beyond the Wall", coords: [878, 215] },
+      { id: "hardhome", name: "Hardhome", region: "Beyond the Wall", coords: [862, 280] },
+      { id: "castle_black", name: "Castle Black / The Wall", region: "The Wall", coords: [830, 238] },
+      { id: "bear_island", name: "Bear Island", region: "The North", coords: [805, 175] },
+      { id: "winterfell", name: "Winterfell", region: "The North", coords: [742, 222] },
+      { id: "dreadfort", name: "The Dreadfort", region: "The North", coords: [748, 285] },
+      { id: "white_harbor", name: "White Harbor", region: "The North", coords: [675, 268] },
+      { id: "moat_cailin", name: "Moat Cailin", region: "The North", coords: [642, 218] },
+
+      // RIVERLANDS, IRON ISLANDS & THE VALE
+      { id: "the_twins", name: "The Twins", region: "The Riverlands", coords: [604, 210] },
+      { id: "pyke", name: "Pyke (Iron Islands)", region: "The Iron Islands", coords: [568, 132] },
+      { id: "riverrun", name: "Riverrun", region: "The Riverlands", coords: [540, 198] },
+      { id: "crossroads_inn", name: "Inn at the Crossroads", region: "The Riverlands", coords: [542, 256] },
+      { id: "harrenhal", name: "Harrenhal", region: "The Riverlands", coords: [515, 245] },
+      { id: "the_eyrie", name: "The Eyrie", region: "The Vale of Arryn", coords: [558, 300] },
+      { id: "vale_inn", name: "Inn in the Vale", region: "The Vale of Arryn", coords: [566, 314] },
+      { id: "gulltown", name: "Gulltown", region: "The Vale of Arryn", coords: [538, 342] },
+
+      // WESTERLANDS, CROWNLANDS, STORMLANDS, REACH & DORNE
+      { id: "casterly_rock", name: "Casterly Rock", region: "The Westerlands", coords: [500, 148] },
+      { id: "kings_landing", name: "King's Landing", region: "The Crownlands", coords: [465, 282] },
+      { id: "dragonstone", name: "Dragonstone", region: "The Crownlands", coords: [486, 334] },
+      { id: "storms_end", name: "Storm's End", region: "The Stormlands", coords: [410, 314] },
+      { id: "tarth", name: "Tarth", region: "The Stormlands", coords: [422, 345] },
+      { id: "highgarden", name: "Highgarden", region: "The Reach", coords: [416, 192] },
+      { id: "horn_hill", name: "Horn Hill", region: "The Reach", coords: [378, 215] },
+      { id: "oldtown", name: "Oldtown", region: "The Reach", coords: [356, 138] },
+      { id: "tower_of_joy", name: "Tower of Joy", region: "Red Mountains of Dorne", coords: [355, 235] },
+      { id: "sunspear", name: "Sunspear", region: "Dorne", coords: [325, 322] },
+
+      // ESSOS — FREE CITIES, VALYRIA, SLAVER'S BAY & THE FAR EAST
+      { id: "braavos", name: "Braavos", region: "The Free Cities", coords: [615, 432] },
+      { id: "pentos", name: "Pentos", region: "The Free Cities", coords: [515, 452] },
+      { id: "norvos", name: "Norvos", region: "The Free Cities", coords: [560, 525] },
+      { id: "qohor", name: "Qohor", region: "The Free Cities", coords: [530, 590] },
+      { id: "myr", name: "Myr", region: "The Free Cities", coords: [446, 472] },
+      { id: "tyrosh", name: "Tyrosh", region: "The Free Cities", coords: [412, 428] },
+      { id: "lys", name: "Lys", region: "The Free Cities", coords: [358, 468] },
+      { id: "volantis", name: "Volantis", region: "The Free Cities", coords: [382, 572] },
+      { id: "valyria", name: "Old Valyria", region: "Valyrian Peninsula", coords: [295, 645] },
+      { id: "dothraki_sea", name: "The Dothraki Sea", region: "Central Essos", coords: [495, 795] },
+      { id: "vaes_dothrak", name: "Vaes Dothrak", region: "The Dothraki Sea", coords: [562, 960] },
+      { id: "meereen", name: "Meereen", region: "Slaver's Bay", coords: [404, 838] },
+      { id: "yunkai", name: "Yunkai", region: "Slaver's Bay", coords: [376, 835] },
+      { id: "astapor", name: "Astapor", region: "Slaver's Bay", coords: [352, 830] },
+      { id: "qarth", name: "Qarth", region: "The Red Waste", coords: [290, 978] },
+      { id: "naath", name: "Naath", region: "The Summer Sea", coords: [165, 735] },
+      { id: "asshai", name: "Asshai by the Shadow", region: "The Shadow Lands", coords: [162, 1365] }
+    ];
+
+    // =========================================================================
+    // 2. INITIALIZE MAP (1000x1500 grid matches the 7400x4932 aspect ratio)
+    // =========================================================================
+    const MAP_IMAGE = 'map.jpg'; // Rename to 'map.jpg' if you rename your image file
+    const BOUNDS = [[0, 0], [1000, 1500]];
+
+    const map = L.map('map', {
+      crs: L.CRS.Simple,
+      minZoom: -1.5,
+      maxZoom: 3,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
+      maxBounds: [[-200, -300], [1200, 1800]],
+      maxBoundsViscosity: 0.7,
+      zoomControl: false
+    });
+
+    L.control.zoom({ position: 'bottomleft' }).addTo(map);
+
+    const imageOverlay = L.imageOverlay(MAP_IMAGE, BOUNDS).addTo(map);
+    map.fitBounds(BOUNDS);
+
+    imageOverlay.on('error', () => {
+      showToast(`"${MAP_IMAGE}" was not found! Make sure the map image is in the same folder as index.html.`, true, 8000);
+    });
+
+    // =========================================================================
+    // 3. UI HELPERS & CONTROLS
+    // =========================================================================
+    const askForm = document.getElementById('askForm');
+    const questionInput = document.getElementById('questionInput');
+    const askBtn = document.getElementById('askBtn');
+    const settingsBtn = document.getElementById('settingsBtn');
+    const settingsModal = document.getElementById('settingsModal');
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    const modelSelect = document.getElementById('modelSelect');
+    const keyStatus = document.getElementById('keyStatus');
+    const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+    const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+    const clearKeyBtn = document.getElementById('clearKeyBtn');
+    const togglePlacesBtn = document.getElementById('togglePlacesBtn');
+    const coordModeBtn = document.getElementById('coordModeBtn');
+    const resetViewBtn = document.getElementById('resetViewBtn');
+    const toastEl = document.getElementById('toast');
+
+    let activeMarker = null;
+    let coordMode = false;
+    let placesVisible = false;
+    let toastTimer = null;
+    const allPlacesLayer = L.layerGroup();
+
+    function storageGet(k) {
+      try { return localStorage.getItem(k); } catch { return null; }
+    }
+    function storageSet(k, v) {
+      try { localStorage.setItem(k, v); } catch {}
+    }
+    function storageRemove(k) {
+      try { localStorage.removeItem(k); } catch {}
+    }
+
+    function showToast(message, isError = false, duration = 4200) {
+      toastEl.textContent = message;
+      toastEl.className = 'toast show' + (isError ? ' error' : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('show');
+      }, duration);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Build "All Locations" overlay
+    LOCATIONS.forEach(loc => {
+      const dotIcon = L.divIcon({
+        className: '',
+        html: '<div class="place-dot"></div>',
+        iconSize: [10, 10],
+        iconAnchor: [5, 5]
+      });
+      const m = L.marker(loc.coords, { icon: dotIcon });
+      m.bindTooltip(`${loc.name} (${loc.region})`, { direction: 'top', offset: [0, -6] });
+      allPlacesLayer.addLayer(m);
+    });
+
+    togglePlacesBtn.addEventListener('click', () => {
+      placesVisible = !placesVisible;
+      togglePlacesBtn.classList.toggle('active', placesVisible);
+      if (placesVisible) {
+        allPlacesLayer.addTo(map);
+      } else {
+        map.removeLayer(allPlacesLayer);
+      }
+    });
+
+    coordModeBtn.addEventListener('click', () => {
+      coordMode = !coordMode;
+      coordModeBtn.classList.toggle('active', coordMode);
+      map.getContainer().style.cursor = coordMode ? 'crosshair' : '';
+      if (coordMode) {
+        showToast('Coordinate Mode enabled: Click anywhere on the map to copy its [y, x] coordinates.');
+      }
+    });
+
+    map.on('click', (e) => {
+      if (!coordMode) return;
+      const y = Math.round(e.latlng.lat);
+      const x = Math.round(e.latlng.lng);
+      const text = `[${y}, ${x}]`;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      showToast(`Coordinates: ${text} (copied to clipboard)`);
+    });
+
+    resetViewBtn.addEventListener('click', () => {
+      map.fitBounds(BOUNDS, { animate: true });
+    });
+
+    // Settings Modal Controls
+    function openSettings() {
+      const savedKey = storageGet('got_gemini_key') || '';
+      const savedModel = storageGet('got_gemini_model') || 'gemini-3.5-flash-lite';
+      apiKeyInput.value = savedKey;
+      modelSelect.value = savedModel;
+      keyStatus.textContent = savedKey ? '✓ An API key is currently saved in this browser.' : '';
+      settingsModal.classList.add('open');
+    }
+
+    settingsBtn.addEventListener('click', openSettings);
+    closeSettingsBtn.addEventListener('click', () => settingsModal.classList.remove('open'));
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) settingsModal.classList.remove('open');
+    });
+
+    saveSettingsBtn.addEventListener('click', () => {
+      const key = apiKeyInput.value.trim();
+      const model = modelSelect.value;
+      if (key) {
+        storageSet('got_gemini_key', key);
+      } else {
+        storageRemove('got_gemini_key');
+      }
+      storageSet('got_gemini_model', model);
+      settingsModal.classList.remove('open');
+      showToast('Settings saved.');
+    });
+
+    clearKeyBtn.addEventListener('click', () => {
+      storageRemove('got_gemini_key');
+      apiKeyInput.value = '';
+      keyStatus.textContent = '';
+      showToast('API key removed from this browser.');
+    });
+
+    // Example Question Chips
+    document.querySelectorAll('.chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        questionInput.value = chip.dataset.q;
+        askQuestion(chip.dataset.q);
+      });
+    });
+
+    // =========================================================================
+    // 4. GEMINI API REQUEST & MAP MARKER PLACEMENT
+    // =========================================================================
+    function placeResultOnMap(loc, data) {
+      if (activeMarker) {
+        map.removeLayer(activeMarker);
+      }
+
+      const pinIcon = L.divIcon({
+        className: '',
+        html: '<div class="got-pin-wrapper"><div class="got-pin-pulse"></div><div class="got-pin-arrow"></div></div>',
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+        popupAnchor: [0, -24]
+      });
+
+      const correctionHtml = data.correction
+        ? `<div class="popup-correction">💡 ${escapeHtml(data.correction)}</div>`
+        : '';
+
+      const refHtml = data.reference
+        ? `<div class="popup-ref">📺 ${escapeHtml(data.reference)}</div>`
+        : '';
+
+      const popupHtml = `
+        <div class="popup-card">
+          <div class="popup-title">${escapeHtml(data.title || loc.name)}</div>
+          ${correctionHtml}
+          <div class="popup-summary">${escapeHtml(data.summary)}</div>
+          ${refHtml}
+        </div>
+      `;
+
+      activeMarker = L.marker(loc.coords, { icon: pinIcon }).addTo(map);
+      activeMarker.bindPopup(popupHtml, { maxWidth: 340, autoPanPadding: [40, 120] });
+
+      map.flyTo(loc.coords, 1.25, { duration: 1.4 });
+      setTimeout(() => {
+        if (activeMarker) activeMarker.openPopup();
+      }, 900);
+    }
+
+    async function askQuestion(question) {
+      const apiKey = storageGet('got_gemini_key');
+      const model = storageGet('got_gemini_model') || 'gemini-3.5-flash-lite';
+
+      if (!apiKey) {
+        showToast('Please add your free Gemini API key in Settings first.', true);
+        openSettings();
+        return;
+      }
+
+      askBtn.disabled = true;
+      askBtn.textContent = 'Searching...';
+
+      const locationMenu = LOCATIONS.map(
+        l => `- id: "${l.id}" | Name: ${l.name} | Region: ${l.region}`
+      ).join('\n');
+
+      const systemPrompt = `You are an expert Game of Thrones (A Song of Ice and Fire) lore historian and interactive map guide.
+Given the user's question about a scene, event, or character, pick the most accurate location from the list below and provide a concise explanation.
+
+AVAILABLE MAP LOCATIONS:
+${locationMenu}
+
+RULES:
+1. Choose the exact "location_id" from the list above that best matches where the scene took place. If the scene happened at a minor village or road not listed, pick the nearest location id and mention that briefly in the summary.
+2. If the user mixed up a character or event detail, gently clarify it in the "correction" field while still pinpointing the intended scene. If there is no mix-up, leave "correction" as an empty string ("").
+3. Keep "summary" between 2 and 4 sentences—clear, engaging, and accurate to the scene.
+4. Put the episode or book reference in "reference" (e.g., "Season 5, Episode 1"), or leave it as an empty string ("") if not applicable.
+5. Reply in the same language as the user's question (default to English if unclear).
+6. Return only valid JSON.`;
+
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: systemPrompt }]
+            },
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: question }]
+              }
+            ],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: 'OBJECT',
+                properties: {
+                  location_id: { type: 'STRING' },
+                  title: { type: 'STRING' },
+                  correction: { type: 'STRING' },
+                  summary: { type: 'STRING' },
+                  reference: { type: 'STRING' }
+                },
+                required: ['location_id', 'title', 'correction', 'summary', 'reference']
+              }
+            }
+          })
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          const errMsg = errData?.error?.message || `HTTP ${response.status}`;
+
+          if (response.status === 429) {
+            throw new Error('Free Gemini API quota exceeded (per-minute or daily limit). Please wait a moment and try again, or switch models in Settings.');
+          }
+          if (response.status === 400 || response.status === 401 || response.status === 403) {
+            throw new Error('API key was rejected. Please check your key in Settings. (' + errMsg + ')');
+          }
+          throw new Error('API Error: ' + errMsg);
+        }
+
+        const result = await response.json();
+        const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawText) {
+          throw new Error('Received an empty response from the AI. Please try asking again.');
+        }
+
+        const data = JSON.parse(rawText);
+        const matchedLoc = LOCATIONS.find(l => l.id === data.location_id);
+
+        if (!matchedLoc) {
+          showToast('Could not match this question to a specific location on the map: ' + (data.summary || ''), true, 7000);
+          return;
+        }
+
+        placeResultOnMap(matchedLoc, data);
+      } catch (err) {
+        showToast(err.message || 'Something went wrong.', true, 6500);
+      } finally {
+        askBtn.disabled = false;
+        askBtn.textContent = 'Locate';
+      }
+    }
+
+    askForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = questionInput.value.trim();
+      if (!q) return;
+      askQuestion(q);
+    });
+
+    // Prompt new users to add their API key on first load
+    if (!storageGet('got_gemini_key')) {
+      setTimeout(() => {
+        showToast('To get started, click ⚙️ Settings in the top bar and enter your free Gemini API key.', false, 6000);
+      }, 800);
+    }
+  </script>
+</body>
+</html>
