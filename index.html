@@ -164,6 +164,140 @@
       background: rgba(20, 26, 38, 0.95);
     }
 
+    /* Multi-Location Results Side Panel */
+    .results-panel {
+      position: fixed;
+      top: 112px;
+      left: 16px;
+      z-index: 999;
+      width: 310px;
+      max-height: calc(100vh - 190px);
+      display: none;
+      flex-direction: column;
+      background: var(--panel-bg);
+      border: 1px solid var(--gold-dim);
+      border-radius: 14px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(10px);
+      overflow: hidden;
+    }
+
+    .results-panel.open {
+      display: flex;
+    }
+
+    .results-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 13px 14px 10px;
+      border-bottom: 1px solid rgba(212, 175, 100, 0.2);
+    }
+
+    .results-header h3 {
+      font-family: 'Cinzel', serif;
+      color: var(--gold);
+      font-size: 15px;
+      line-height: 1.3;
+    }
+
+    .results-count {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .results-close {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+
+    .results-close:hover {
+      color: var(--gold);
+    }
+
+    .results-body {
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .result-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      text-align: left;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 9px 10px;
+      color: var(--text-main);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .result-item:hover, .result-item.active {
+      background: rgba(212, 175, 100, 0.14);
+      border-color: var(--gold);
+    }
+
+    .result-badge {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #f3d285, #b48636);
+      color: #16130e;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+
+    .result-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .result-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: #f3e5c3;
+      line-height: 1.3;
+    }
+
+    .result-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .results-footer {
+      padding: 8px 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .results-footer .btn {
+      flex: 1;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
     /* Bottom-Right Toolbar */
     .toolbar {
       position: fixed;
@@ -329,12 +463,21 @@
       justify-content: center;
     }
 
-    .got-pin-arrow::after {
+    .got-pin-arrow.single::after {
       content: "";
       width: 10px;
       height: 10px;
       border-radius: 50%;
       background: #16130e;
+    }
+
+    .got-pin-num {
+      transform: rotate(45deg);
+      color: #16130e;
+      font-weight: 800;
+      font-size: 13px;
+      line-height: 1;
+      user-select: none;
     }
 
     @keyframes pulseRing {
@@ -415,9 +558,17 @@
       border-radius: 999px;
     }
 
-    @media (max-width: 600px) {
+    @media (max-width: 640px) {
       .brand-icon { display: none; }
       .examples { display: none; }
+      .results-panel {
+        top: auto;
+        bottom: 68px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-height: 36vh;
+      }
     }
   </style>
 </head>
@@ -432,7 +583,7 @@
       <input
         type="text"
         id="questionInput"
-        placeholder="Ask about any scene or event (e.g., Where did the Red Wedding happen?)"
+        placeholder="Ask about any scene, battle, or journey (e.g., Where did Stannis fight?)"
         autocomplete="off"
       />
       <button type="submit" class="btn btn-gold" id="askBtn">Locate</button>
@@ -443,8 +594,25 @@
       <button class="chip" data-q="Where did the Red Wedding take place?">The Red Wedding</button>
       <button class="chip" data-q="Where did Daenerys acquire the Unsullied army?">The Unsullied</button>
       <button class="chip" data-q="Where is the tower where Jon Snow's true parentage was revealed?">Tower of Joy</button>
+      <button class="chip" data-q="Where are all the places Stannis Baratheon fought?">Stannis's Battles</button>
     </div>
   </div>
+
+  <!-- Multi-Location Side Panel -->
+  <aside class="results-panel" id="resultsPanel">
+    <div class="results-header">
+      <div>
+        <h3 id="resultsTitle">Locations</h3>
+        <div class="results-count" id="resultsCount"></div>
+      </div>
+      <button type="button" class="results-close" id="closeResultsBtn" title="Hide list">&times;</button>
+    </div>
+    <div class="results-body" id="resultsList"></div>
+    <div class="results-footer">
+      <button type="button" class="btn btn-ghost" id="fitAllResultsBtn">Show All Pins</button>
+      <button type="button" class="btn btn-ghost" id="clearResultsBtn">Clear Map</button>
+    </div>
+  </aside>
 
   <!-- Bottom-Right Toolbar -->
   <div class="toolbar">
@@ -551,7 +719,7 @@
     // =========================================================================
     // 2. INITIALIZE MAP (1000x1500 grid matches the 7400x4932 aspect ratio)
     // =========================================================================
-    const MAP_IMAGE = 'map.jpg'; // Rename to 'map.jpg' if you rename your image file
+    const MAP_IMAGE = 'harita.jpg'; // Rename to 'map.jpg' if you rename your image file
     const BOUNDS = [[0, 0], [1000, 1500]];
 
     const map = L.map('map', {
@@ -593,11 +761,21 @@
     const resetViewBtn = document.getElementById('resetViewBtn');
     const toastEl = document.getElementById('toast');
 
-    let activeMarker = null;
+    // Multi-location panel elements
+    const resultsPanel = document.getElementById('resultsPanel');
+    const resultsTitle = document.getElementById('resultsTitle');
+    const resultsCount = document.getElementById('resultsCount');
+    const resultsList = document.getElementById('resultsList');
+    const closeResultsBtn = document.getElementById('closeResultsBtn');
+    const fitAllResultsBtn = document.getElementById('fitAllResultsBtn');
+    const clearResultsBtn = document.getElementById('clearResultsBtn');
+
     let coordMode = false;
     let placesVisible = false;
     let toastTimer = null;
+    let currentResultCoords = [];
     const allPlacesLayer = L.layerGroup();
+    const activeResultsLayer = L.layerGroup().addTo(map);
 
     function storageGet(k) {
       try { return localStorage.getItem(k); } catch { return null; }
@@ -673,6 +851,20 @@
       map.fitBounds(BOUNDS, { animate: true });
     });
 
+    closeResultsBtn.addEventListener('click', () => {
+      resultsPanel.classList.remove('open');
+    });
+
+    fitAllResultsBtn.addEventListener('click', () => {
+      fitToResultCoords(currentResultCoords);
+    });
+
+    clearResultsBtn.addEventListener('click', () => {
+      activeResultsLayer.clearLayers();
+      currentResultCoords = [];
+      resultsPanel.classList.remove('open');
+    });
+
     // Settings Modal Controls
     function openSettings() {
       const savedKey = storageGet('got_gemini_key') || '';
@@ -718,45 +910,159 @@
     });
 
     // =========================================================================
-    // 4. GEMINI API REQUEST & MAP MARKER PLACEMENT
+    // 4. GEMINI API REQUEST & MULTI-LOCATION MAP PLACEMENT
     // =========================================================================
-    function placeResultOnMap(loc, data) {
-      if (activeMarker) {
-        map.removeLayer(activeMarker);
-      }
+    function createPinIcon(numberLabel = null) {
+      const inner = numberLabel !== null
+        ? `<div class="got-pin-arrow"><span class="got-pin-num">${numberLabel}</span></div>`
+        : `<div class="got-pin-arrow single"></div>`;
 
-      const pinIcon = L.divIcon({
+      return L.divIcon({
         className: '',
-        html: '<div class="got-pin-wrapper"><div class="got-pin-pulse"></div><div class="got-pin-arrow"></div></div>',
+        html: `<div class="got-pin-wrapper"><div class="got-pin-pulse"></div>${inner}</div>`,
         iconSize: [36, 36],
         iconAnchor: [18, 18],
         popupAnchor: [0, -24]
       });
+    }
 
-      const correctionHtml = data.correction
-        ? `<div class="popup-correction">💡 ${escapeHtml(data.correction)}</div>`
-        : '';
+    function fitToResultCoords(coordsList) {
+      if (!coordsList.length) return;
+      if (coordsList.length === 1) {
+        map.flyTo(coordsList[0], 1.25, { duration: 1.3 });
+        return;
+      }
+      const isMobile = window.innerWidth <= 640;
+      const bounds = L.latLngBounds(coordsList);
+      map.flyToBounds(bounds, {
+        paddingTopLeft: isMobile ? [40, 110] : [350, 120],
+        paddingBottomRight: isMobile ? [40, 220] : [70, 90],
+        maxZoom: 1.25,
+        duration: 1.3
+      });
+    }
 
-      const refHtml = data.reference
-        ? `<div class="popup-ref">📺 ${escapeHtml(data.reference)}</div>`
-        : '';
+    function placeResultsOnMap(data) {
+      activeResultsLayer.clearLayers();
+      resultsList.innerHTML = '';
+      currentResultCoords = [];
 
-      const popupHtml = `
-        <div class="popup-card">
-          <div class="popup-title">${escapeHtml(data.title || loc.name)}</div>
-          ${correctionHtml}
-          <div class="popup-summary">${escapeHtml(data.summary)}</div>
-          ${refHtml}
-        </div>
-      `;
+      // Match returned location_ids against LOCATIONS; offset slightly if a duplicate id occurs
+      const seenCount = {};
+      const matchedItems = [];
 
-      activeMarker = L.marker(loc.coords, { icon: pinIcon }).addTo(map);
-      activeMarker.bindPopup(popupHtml, { maxWidth: 340, autoPanPadding: [40, 120] });
+      (data.locations || []).forEach(item => {
+        const baseLoc = LOCATIONS.find(l => l.id === item.location_id);
+        if (!baseLoc) return;
 
-      map.flyTo(loc.coords, 1.25, { duration: 1.4 });
-      setTimeout(() => {
-        if (activeMarker) activeMarker.openPopup();
-      }, 900);
+        const count = seenCount[baseLoc.id] || 0;
+        seenCount[baseLoc.id] = count + 1;
+        const coords = count === 0
+          ? baseLoc.coords
+          : [baseLoc.coords[0] + count * 10, baseLoc.coords[1] + count * 10];
+
+        matchedItems.push({ loc: baseLoc, coords, item });
+      });
+
+      if (matchedItems.length === 0) {
+        showToast('Could not match this question to any known location on the map.', true, 6500);
+        resultsPanel.classList.remove('open');
+        return;
+      }
+
+      const isMulti = matchedItems.length > 1;
+      currentResultCoords = matchedItems.map(m => m.coords);
+
+      // Draw a subtle dashed golden route line for chronological campaigns or journeys
+      if (isMulti && data.connect_path) {
+        L.polyline(currentResultCoords, {
+          color: '#d4af64',
+          weight: 2.5,
+          opacity: 0.7,
+          dashArray: '6, 8'
+        }).addTo(activeResultsLayer);
+      }
+
+      const listButtons = [];
+      const markers = [];
+
+      matchedItems.forEach((entry, idx) => {
+        const num = isMulti ? idx + 1 : null;
+        const marker = L.marker(entry.coords, { icon: createPinIcon(num) }).addTo(activeResultsLayer);
+
+        // Show correction inside the single popup (for multi-location, it's shown at top of side panel)
+        const correctionHtml = (!isMulti && data.correction)
+          ? `<div class="popup-correction">💡 ${escapeHtml(data.correction)}</div>`
+          : '';
+
+        const refHtml = entry.item.reference
+          ? `<div class="popup-ref">📺 ${escapeHtml(entry.item.reference)}</div>`
+          : '';
+
+        const titlePrefix = isMulti ? `${idx + 1}. ` : '';
+        const popupHtml = `
+          <div class="popup-card">
+            <div class="popup-title">${titlePrefix}${escapeHtml(entry.item.title || entry.loc.name)}</div>
+            ${correctionHtml}
+            <div class="popup-summary">${escapeHtml(entry.item.summary)}</div>
+            ${refHtml}
+          </div>
+        `;
+
+        marker.bindPopup(popupHtml, { maxWidth: 340, autoPanPadding: [40, 120] });
+        markers.push(marker);
+
+        if (isMulti) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'result-item';
+          btn.innerHTML = `
+            <span class="result-badge">${idx + 1}</span>
+            <div class="result-meta">
+              <div class="result-name">${escapeHtml(entry.item.title || entry.loc.name)}</div>
+              <div class="result-sub">${escapeHtml(entry.loc.name)}${entry.item.reference ? ' • ' + escapeHtml(entry.item.reference) : ''}</div>
+            </div>
+          `;
+
+          btn.addEventListener('click', () => {
+            listButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            map.flyTo(entry.coords, 1.35, { duration: 1.0 });
+            setTimeout(() => marker.openPopup(), 650);
+          });
+
+          marker.on('click', () => {
+            listButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            btn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          });
+
+          listButtons.push(btn);
+          resultsList.appendChild(btn);
+        }
+      });
+
+      if (!isMulti) {
+        resultsPanel.classList.remove('open');
+        map.flyTo(matchedItems[0].coords, 1.25, { duration: 1.4 });
+        setTimeout(() => {
+          if (markers[0]) markers[0].openPopup();
+        }, 900);
+      } else {
+        resultsTitle.textContent = data.overview_title || 'Matched Locations';
+        resultsCount.textContent = `${matchedItems.length} locations found — click any item or pin`;
+
+        if (data.correction) {
+          const corrBox = document.createElement('div');
+          corrBox.className = 'popup-correction';
+          corrBox.style.marginBottom = '4px';
+          corrBox.textContent = '💡 ' + data.correction;
+          resultsList.prepend(corrBox);
+        }
+
+        resultsPanel.classList.add('open');
+        fitToResultCoords(currentResultCoords);
+      }
     }
 
     async function askQuestion(question) {
@@ -777,18 +1083,20 @@
       ).join('\n');
 
       const systemPrompt = `You are an expert Game of Thrones (A Song of Ice and Fire) lore historian and interactive map guide.
-Given the user's question about a scene, event, or character, pick the most accurate location from the list below and provide a concise explanation.
+Given the user's question about a scene, battle, character's journey, or multiple events, select the relevant location(s) from the list below and explain what happened at each.
 
 AVAILABLE MAP LOCATIONS:
 ${locationMenu}
 
 RULES:
-1. Choose the exact "location_id" from the list above that best matches where the scene took place. If the scene happened at a minor village or road not listed, pick the nearest location id and mention that briefly in the summary.
-2. If the user mixed up a character or event detail, gently clarify it in the "correction" field while still pinpointing the intended scene. If there is no mix-up, leave "correction" as an empty string ("").
-3. Keep "summary" between 2 and 4 sentences—clear, engaging, and accurate to the scene.
-4. Put the episode or book reference in "reference" (e.g., "Season 5, Episode 1"), or leave it as an empty string ("") if not applicable.
-5. Reply in the same language as the user's question (default to English if unclear).
-6. Return only valid JSON.`;
+1. Return a "locations" array containing 1 item for a single-scene question, OR multiple items (in chronological or logical order) if the user asks for multiple places (e.g., all battles a character fought, a character's journey, cities in a region).
+2. Choose exact "location_id" values from the list above. Use each "location_id" at most once; if multiple events occurred at the same place, combine them cleanly in that location's summary. If an event occurred at an unlisted nearby spot, pick the closest location_id and mention that briefly.
+3. Set "connect_path" to true ONLY when the multiple locations form a chronological sequence, campaign, or travel route (e.g., Stannis's battles, Arya's journey); set it to false for a single location or an unordered group of places (e.g., "Where are the Free Cities?").
+4. If the user mixed up a character or event detail, gently clarify it in "correction" while still pinpointing the intended location(s). Leave "correction" as "" if there is no mix-up.
+5. Keep each location's "summary" concise (2 to 3 sentences), clear, and engaging.
+6. Put the episode or book reference in each location's "reference" (e.g., "Season 2, Episode 9"), or "" if not applicable.
+7. Reply in the same language as the user's question (default to English if unclear).
+8. Return only valid JSON.`;
 
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -814,13 +1122,24 @@ RULES:
               responseSchema: {
                 type: 'OBJECT',
                 properties: {
-                  location_id: { type: 'STRING' },
-                  title: { type: 'STRING' },
+                  overview_title: { type: 'STRING' },
                   correction: { type: 'STRING' },
-                  summary: { type: 'STRING' },
-                  reference: { type: 'STRING' }
+                  connect_path: { type: 'BOOLEAN' },
+                  locations: {
+                    type: 'ARRAY',
+                    items: {
+                      type: 'OBJECT',
+                      properties: {
+                        location_id: { type: 'STRING' },
+                        title: { type: 'STRING' },
+                        summary: { type: 'STRING' },
+                        reference: { type: 'STRING' }
+                      },
+                      required: ['location_id', 'title', 'summary', 'reference']
+                    }
+                  }
                 },
-                required: ['location_id', 'title', 'correction', 'summary', 'reference']
+                required: ['overview_title', 'correction', 'connect_path', 'locations']
               }
             }
           })
@@ -846,14 +1165,7 @@ RULES:
         }
 
         const data = JSON.parse(rawText);
-        const matchedLoc = LOCATIONS.find(l => l.id === data.location_id);
-
-        if (!matchedLoc) {
-          showToast('Could not match this question to a specific location on the map: ' + (data.summary || ''), true, 7000);
-          return;
-        }
-
-        placeResultOnMap(matchedLoc, data);
+        placeResultsOnMap(data);
       } catch (err) {
         showToast(err.message || 'Something went wrong.', true, 6500);
       } finally {
