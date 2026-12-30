@@ -485,7 +485,15 @@
       100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
     }
 
-    /* Location Dots (When "All Locations" is toggled) */
+    /* Location Dots (All Locations & Drag Calibration Mode) */
+    .place-dot-wrap {
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     .place-dot {
       width: 10px;
       height: 10px;
@@ -493,6 +501,25 @@
       border: 1.5px solid #111;
       border-radius: 50%;
       box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+      transition: width 0.15s ease, height 0.15s ease, background 0.15s ease;
+    }
+
+    .calibrating .place-dot {
+      width: 14px;
+      height: 14px;
+      background: #f3d285;
+      border: 2px solid #111;
+      box-shadow: 0 0 0 3px rgba(212, 175, 100, 0.35);
+      cursor: grab;
+    }
+
+    .calibrating .place-dot:active {
+      cursor: grabbing;
+    }
+
+    .calibrating .place-dot.moved {
+      background: #7ec699;
+      box-shadow: 0 0 0 3px rgba(126, 198, 153, 0.45);
     }
 
     /* Leaflet Popup Styling */
@@ -616,8 +643,9 @@
 
   <!-- Bottom-Right Toolbar -->
   <div class="toolbar">
+    <button class="btn btn-gold" id="copyLocationsBtn" style="display: none;">📋 Copy LOCATIONS</button>
     <button class="btn btn-ghost" id="togglePlacesBtn">📍 All Locations</button>
-    <button class="btn btn-ghost" id="coordModeBtn" title="Click anywhere on the map to copy its coordinates">🎯 Coordinate Mode</button>
+    <button class="btn btn-ghost" id="coordModeBtn" title="Drag pins to calibrate or click map to copy coordinates">🎯 Coordinate Mode</button>
     <button class="btn btn-ghost" id="resetViewBtn">🗺️ Reset View</button>
   </div>
 
@@ -661,7 +689,7 @@
   <script>
     // =========================================================================
     // 1. MAP LOCATIONS (Coordinates in [y, x] format on a 1000x1500 grid)
-    // Use "Coordinate Mode" in the bottom-right toolbar to fine-tune any pin.
+    // Turn on "Coordinate Mode" to drag pins into place, then click "Copy LOCATIONS".
     // =========================================================================
     const LOCATIONS = [
       // BEYOND THE WALL & THE NORTH
@@ -719,7 +747,7 @@
     // =========================================================================
     // 2. INITIALIZE MAP (1000x1500 grid matches the 7400x4932 aspect ratio)
     // =========================================================================
-    const MAP_IMAGE = 'map.jpg'; // Rename to 'map.jpg' if you rename your image file
+    const MAP_IMAGE = 'map.jpg';
     const BOUNDS = [[0, 0], [1000, 1500]];
 
     const map = L.map('map', {
@@ -756,6 +784,7 @@
     const saveSettingsBtn = document.getElementById('saveSettingsBtn');
     const closeSettingsBtn = document.getElementById('closeSettingsBtn');
     const clearKeyBtn = document.getElementById('clearKeyBtn');
+    const copyLocationsBtn = document.getElementById('copyLocationsBtn');
     const togglePlacesBtn = document.getElementById('togglePlacesBtn');
     const coordModeBtn = document.getElementById('coordModeBtn');
     const resetViewBtn = document.getElementById('resetViewBtn');
@@ -776,6 +805,8 @@
     let currentResultCoords = [];
     const allPlacesLayer = L.layerGroup();
     const activeResultsLayer = L.layerGroup().addTo(map);
+    const placeMarkers = [];
+    const movedIds = new Set();
 
     function storageGet(k) {
       try { return localStorage.getItem(k); } catch { return null; }
@@ -804,36 +835,103 @@
         .replace(/"/g, '&quot;');
     }
 
-    // Build "All Locations" overlay
+    function copyTextToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      }
+      return fallbackCopy(text);
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+      return Promise.resolve();
+    }
+
+    // Build "All Locations" overlay with drag-and-drop calibration support
     LOCATIONS.forEach(loc => {
       const dotIcon = L.divIcon({
         className: '',
-        html: '<div class="place-dot"></div>',
-        iconSize: [10, 10],
-        iconAnchor: [5, 5]
+        html: '<div class="place-dot-wrap"><div class="place-dot"></div></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
       });
-      const m = L.marker(loc.coords, { icon: dotIcon });
-      m.bindTooltip(`${loc.name} (${loc.region})`, { direction: 'top', offset: [0, -6] });
-      allPlacesLayer.addLayer(m);
+
+      const marker = L.marker(loc.coords, { icon: dotIcon, draggable: false });
+      marker.bindTooltip(`${loc.name} (${loc.region})`, { direction: 'top', offset: [0, -8] });
+
+      marker.on('add', () => {
+        if (marker.dragging) {
+          if (coordMode) marker.dragging.enable();
+          else marker.dragging.disable();
+        }
+        if (movedIds.has(loc.id)) {
+          const dot = marker.getElement()?.querySelector('.place-dot');
+          if (dot) dot.classList.add('moved');
+        }
+      });
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        loc.coords = [Math.round(pos.lat), Math.round(pos.lng)];
+        movedIds.add(loc.id);
+        const dot = marker.getElement()?.querySelector('.place-dot');
+        if (dot) dot.classList.add('moved');
+        showToast(`Moved ${loc.name} → [${loc.coords[0]}, ${loc.coords[1]}]`, false, 3000);
+      });
+
+      allPlacesLayer.addLayer(marker);
+      placeMarkers.push({ loc, marker });
     });
+
+    function syncPlacesLayer() {
+      if (placesVisible || coordMode) {
+        if (!map.hasLayer(allPlacesLayer)) allPlacesLayer.addTo(map);
+      } else {
+        if (map.hasLayer(allPlacesLayer)) map.removeLayer(allPlacesLayer);
+      }
+    }
 
     togglePlacesBtn.addEventListener('click', () => {
       placesVisible = !placesVisible;
       togglePlacesBtn.classList.toggle('active', placesVisible);
-      if (placesVisible) {
-        allPlacesLayer.addTo(map);
-      } else {
-        map.removeLayer(allPlacesLayer);
-      }
+      syncPlacesLayer();
     });
 
     coordModeBtn.addEventListener('click', () => {
       coordMode = !coordMode;
       coordModeBtn.classList.toggle('active', coordMode);
+      map.getContainer().classList.toggle('calibrating', coordMode);
       map.getContainer().style.cursor = coordMode ? 'crosshair' : '';
+      copyLocationsBtn.style.display = coordMode ? 'inline-block' : 'none';
+
+      // Add layer first so Leaflet initializes marker.dragging before enabling it
+      syncPlacesLayer();
+      placeMarkers.forEach(({ marker }) => {
+        if (!marker.dragging) return;
+        if (coordMode) marker.dragging.enable();
+        else marker.dragging.disable();
+      });
+
       if (coordMode) {
-        showToast('Coordinate Mode enabled: Click anywhere on the map to copy its [y, x] coordinates.');
+        showToast('Calibration Mode on: Drag any pin onto its true spot, then click "Copy LOCATIONS".', false, 5500);
       }
+    });
+
+    copyLocationsBtn.addEventListener('click', () => {
+      const lines = LOCATIONS.map(l =>
+        `      { id: ${JSON.stringify(l.id)}, name: ${JSON.stringify(l.name)}, region: ${JSON.stringify(l.region)}, coords: [${l.coords[0]}, ${l.coords[1]}] }`
+      );
+      const output = `    const LOCATIONS = [\n${lines.join(',\n')}\n    ];`;
+      copyTextToClipboard(output).then(() => {
+        showToast(`Copied all ${LOCATIONS.length} locations (${movedIds.size} updated)! Paste over const LOCATIONS in index.html.`, false, 5500);
+      });
     });
 
     map.on('click', (e) => {
@@ -841,10 +939,9 @@
       const y = Math.round(e.latlng.lat);
       const x = Math.round(e.latlng.lng);
       const text = `[${y}, ${x}]`;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).catch(() => {});
-      }
-      showToast(`Coordinates: ${text} (copied to clipboard)`);
+      copyTextToClipboard(text).then(() => {
+        showToast(`Coordinates: ${text} (copied to clipboard)`);
+      });
     });
 
     resetViewBtn.addEventListener('click', () => {
@@ -947,7 +1044,6 @@
       resultsList.innerHTML = '';
       currentResultCoords = [];
 
-      // Match returned location_ids against LOCATIONS; offset slightly if a duplicate id occurs
       const seenCount = {};
       const matchedItems = [];
 
@@ -973,7 +1069,6 @@
       const isMulti = matchedItems.length > 1;
       currentResultCoords = matchedItems.map(m => m.coords);
 
-      // Draw a subtle dashed golden route line for chronological campaigns or journeys
       if (isMulti && data.connect_path) {
         L.polyline(currentResultCoords, {
           color: '#d4af64',
@@ -990,7 +1085,6 @@
         const num = isMulti ? idx + 1 : null;
         const marker = L.marker(entry.coords, { icon: createPinIcon(num) }).addTo(activeResultsLayer);
 
-        // Show correction inside the single popup (for multi-location, it's shown at top of side panel)
         const correctionHtml = (!isMulti && data.correction)
           ? `<div class="popup-correction">💡 ${escapeHtml(data.correction)}</div>`
           : '';
