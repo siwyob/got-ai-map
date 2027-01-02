@@ -574,15 +574,27 @@
       color: #e4e8f0;
     }
 
+    .popup-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 9px;
+    }
+
     .popup-ref {
       display: inline-block;
-      margin-top: 9px;
       font-size: 11.5px;
       color: var(--gold);
       background: rgba(212, 175, 100, 0.1);
       border: 1px solid var(--gold-dim);
       padding: 3px 8px;
       border-radius: 999px;
+    }
+
+    .popup-ref.approx {
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.16);
     }
 
     @media (max-width: 640px) {
@@ -688,8 +700,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     // =========================================================================
-    // 1. MAP LOCATIONS (Coordinates in [y, x] format on a 1000x1500 grid)
-    // Turn on "Coordinate Mode" to drag pins into place, then click "Copy LOCATIONS".
+    // 1. CALIBRATED ANCHOR LOCATIONS ([y, x] on a 1000x1500 grid)
+    // Used directly when matched, and as reference anchors for unlisted places.
     // =========================================================================
     const LOCATIONS = [
       { id: "fist_of_first_men", name: "Fist of the First Men", region: "Beyond the Wall", coords: [884, 242] },
@@ -903,7 +915,6 @@
       map.getContainer().style.cursor = coordMode ? 'crosshair' : '';
       copyLocationsBtn.style.display = coordMode ? 'inline-block' : 'none';
 
-      // Add layer first so Leaflet initializes marker.dragging before enabling it
       syncPlacesLayer();
       placeMarkers.forEach(({ marker }) => {
         if (!marker.dragging) return;
@@ -999,7 +1010,7 @@
     });
 
     // =========================================================================
-    // 4. GEMINI API REQUEST & MULTI-LOCATION MAP PLACEMENT
+    // 4. GEMINI API REQUEST & RELATIVE-COORDINATE MAP PLACEMENT
     // =========================================================================
     function createPinIcon(numberLabel = null) {
       const inner = numberLabel !== null
@@ -1031,6 +1042,10 @@
       });
     }
 
+    function clampCoord(val, min, max) {
+      return Math.max(min, Math.min(max, Math.round(val)));
+    }
+
     function placeResultsOnMap(data) {
       activeResultsLayer.clearLayers();
       resultsList.innerHTML = '';
@@ -1040,16 +1055,37 @@
       const matchedItems = [];
 
       (data.locations || []).forEach(item => {
-        const baseLoc = LOCATIONS.find(l => l.id === item.location_id);
-        if (!baseLoc) return;
+        const baseLoc = item.location_id
+          ? LOCATIONS.find(l => l.id === item.location_id)
+          : null;
 
-        const count = seenCount[baseLoc.id] || 0;
-        seenCount[baseLoc.id] = count + 1;
+        let rawCoords = null;
+        let isEstimated = false;
+        let subLabel = '';
+
+        if (baseLoc) {
+          rawCoords = baseLoc.coords;
+          isEstimated = false;
+          subLabel = baseLoc.name;
+        } else if (
+          typeof item.y === 'number' && !Number.isNaN(item.y) &&
+          typeof item.x === 'number' && !Number.isNaN(item.x)
+        ) {
+          rawCoords = [clampCoord(item.y, 0, 1000), clampCoord(item.x, 0, 1500)];
+          isEstimated = true;
+          subLabel = 'Approximate location';
+        } else {
+          return;
+        }
+
+        const key = baseLoc ? baseLoc.id : `${rawCoords[0]}_${rawCoords[1]}`;
+        const count = seenCount[key] || 0;
+        seenCount[key] = count + 1;
         const coords = count === 0
-          ? baseLoc.coords
-          : [baseLoc.coords[0] + count * 10, baseLoc.coords[1] + count * 10];
+          ? rawCoords
+          : [rawCoords[0] + count * 10, rawCoords[1] + count * 10];
 
-        matchedItems.push({ loc: baseLoc, coords, item });
+        matchedItems.push({ coords, isEstimated, subLabel, item });
       });
 
       if (matchedItems.length === 0) {
@@ -1081,17 +1117,24 @@
           ? `<div class="popup-correction">💡 ${escapeHtml(data.correction)}</div>`
           : '';
 
-        const refHtml = entry.item.reference
-          ? `<div class="popup-ref">📺 ${escapeHtml(entry.item.reference)}</div>`
+        const badges = [];
+        if (entry.item.reference) {
+          badges.push(`<div class="popup-ref">📺 ${escapeHtml(entry.item.reference)}</div>`);
+        }
+        if (entry.isEstimated) {
+          badges.push(`<div class="popup-ref approx">📍 Approximate location</div>`);
+        }
+        const badgesHtml = badges.length
+          ? `<div class="popup-badges">${badges.join('')}</div>`
           : '';
 
         const titlePrefix = isMulti ? `${idx + 1}. ` : '';
         const popupHtml = `
           <div class="popup-card">
-            <div class="popup-title">${titlePrefix}${escapeHtml(entry.item.title || entry.loc.name)}</div>
+            <div class="popup-title">${titlePrefix}${escapeHtml(entry.item.title || entry.subLabel)}</div>
             ${correctionHtml}
             <div class="popup-summary">${escapeHtml(entry.item.summary)}</div>
-            ${refHtml}
+            ${badgesHtml}
           </div>
         `;
 
@@ -1105,8 +1148,8 @@
           btn.innerHTML = `
             <span class="result-badge">${idx + 1}</span>
             <div class="result-meta">
-              <div class="result-name">${escapeHtml(entry.item.title || entry.loc.name)}</div>
-              <div class="result-sub">${escapeHtml(entry.loc.name)}${entry.item.reference ? ' • ' + escapeHtml(entry.item.reference) : ''}</div>
+              <div class="result-name">${escapeHtml(entry.item.title || entry.subLabel)}</div>
+              <div class="result-sub">${escapeHtml(entry.subLabel)}${entry.item.reference ? ' • ' + escapeHtml(entry.item.reference) : ''}</div>
             </div>
           `;
 
@@ -1164,25 +1207,31 @@
       askBtn.disabled = true;
       askBtn.textContent = 'Searching...';
 
-      const locationMenu = LOCATIONS.map(
-        l => `- id: "${l.id}" | Name: ${l.name} | Region: ${l.region}`
+      const anchorMenu = LOCATIONS.map(
+        l => `- id: "${l.id}" | Name: ${l.name} | Region: ${l.region} | coords: [y=${l.coords[0]}, x=${l.coords[1]}]`
       ).join('\n');
 
       const systemPrompt = `You are an expert Game of Thrones (A Song of Ice and Fire) lore historian and interactive map guide.
-Given the user's question about a scene, battle, character's journey, or multiple events, select the relevant location(s) from the list below and explain what happened at each.
+Given the user's question about a place, scene, battle, or character journey, locate it on our Known World map and explain it concisely.
 
-AVAILABLE MAP LOCATIONS:
-${locationMenu}
+COORDINATE SYSTEM:
+- The map grid runs from y = 0 (far South) to y = 1000 (far North), and x = 0 (far West) to x = 1500 (far East).
+- Higher y means further North; lower y means further South.
+- Higher x means further East; lower x means further West.
+
+CALIBRATED ANCHOR LOCATIONS:
+${anchorMenu}
 
 RULES:
-1. Return a "locations" array containing 1 item for a single-scene question, OR multiple items (in chronological or logical order) if the user asks for multiple places (e.g., all battles a character fought, a character's journey, cities in a region).
-2. Choose exact "location_id" values from the list above. Use each "location_id" at most once; if multiple events occurred at the same place, combine them cleanly in that location's summary. If an event occurred at an unlisted nearby spot, pick the closest location_id and mention that briefly.
-3. Set "connect_path" to true ONLY when the multiple locations form a chronological sequence, campaign, or travel route (e.g., Stannis's battles, Arya's journey); set it to false for a single location or an unordered group of places (e.g., "Where are the Free Cities?").
-4. If the user mixed up a character or event detail, gently clarify it in "correction" while still pinpointing the intended location(s). Leave "correction" as "" if there is no mix-up.
-5. Keep each location's "summary" concise (2 to 3 sentences), clear, and engaging.
-6. Put the episode or book reference in each location's "reference" (e.g., "Season 2, Episode 9"), or "" if not applicable.
-7. Reply in the same language as the user's question (default to English if unclear).
-8. Return only valid JSON.`;
+1. Return a "locations" array with 1 item for a single place/scene, or multiple items (in chronological/logical order) for multi-location queries.
+2. If the target place IS one of the CALIBRATED ANCHOR LOCATIONS above: set "location_id" to that exact id, set "y" and "x" to its exact anchor coordinates, and set "is_estimated" to false.
+3. If the target place is a real canon location NOT listed above (e.g., Vaes Efe, Lannisport, Deepwood Motte, Summerhall, Karhold, Eastwatch-by-the-Sea): do NOT falsely correct it into a listed anchor! Instead, set "location_id" to "", set "is_estimated" to true, and calculate its [y, x] coordinates relative to the 2 to 4 nearest anchor locations based on Known World geography (staying within y: 0..1000, x: 0..1500).
+4. Set "connect_path" to true ONLY when multiple locations form a chronological campaign or travel route; set it to false for a single location or an unordered set of places.
+5. Only put text in "correction" if the user genuinely mixed up a character, event, or misspelled/confused a real canon name. Leave "correction" as "" otherwise.
+6. Keep each "summary" concise (2 to 3 sentences), clear, and accurate.
+7. Put the episode or book reference in "reference" (e.g., "Season 2, Episode 9" or "A World of Ice and Fire"), or "" if not applicable.
+8. Reply in the same language as the user's question (default to English if unclear).
+9. Return only valid JSON.`;
 
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -1218,10 +1267,13 @@ RULES:
                       properties: {
                         location_id: { type: 'STRING' },
                         title: { type: 'STRING' },
+                        y: { type: 'NUMBER' },
+                        x: { type: 'NUMBER' },
+                        is_estimated: { type: 'BOOLEAN' },
                         summary: { type: 'STRING' },
                         reference: { type: 'STRING' }
                       },
-                      required: ['location_id', 'title', 'summary', 'reference']
+                      required: ['location_id', 'title', 'y', 'x', 'is_estimated', 'summary', 'reference']
                     }
                   }
                 },
